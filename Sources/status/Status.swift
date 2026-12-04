@@ -13,7 +13,9 @@ enum Status {
         ("hardware", "Mac, CPU, GPU, memory, storage, displays, power"),
         ("software", "macOS, updates, apps, startup items, developer tools"),
         ("network", "connection, Wi-Fi, VPN, sharing, listening sockets, interfaces"),
-        ("keys", "token keys, SSH, Git identity and signing, keychain, sudo"),
+        ("keys", "tokens, token and keychain keys, SSH, Git signing, sudo"),
+        ("keychain", "the login keychain's lock and every password"),
+        ("certificates", "trusted CAs, certificates, identities"),
         ("git", "every repository in your home folder and its branches"),
         ("virtualization", "VM support, running VMs, UTM, Apple container"),
     ]
@@ -37,6 +39,8 @@ enum Status {
         case "software": report = SoftwareArea.report()
         case "network": report = await NetworkArea.report()
         case "keys": report = KeysArea.report()
+        case "keychain": report = KeychainArea.report()
+        case "certificates": report = CertificatesArea.report()
         case "git": report = GitArea.report()
         case "virtualization": report = VirtualizationArea.report()
         default: fail("no category “\(area)”")

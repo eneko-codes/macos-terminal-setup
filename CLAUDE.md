@@ -22,12 +22,14 @@ is wrong, however useful it looks.
   `getloadavg`, `getfsstat`, `getifaddrs`, IOKit power sources and graphics,
   Core Graphics, AppKit, Metal, Foundation's `URLResourceValues` and
   `ProcessInfo`, System Configuration, CoreWLAN, Security, CryptoKit,
-  DiskArbitration, ServiceManagement, Virtualization, libproc, CFPreferences)
-  or from a file in a format its owner documents (git's repository layout and
-  config, OpenSSH's key format and agent protocol, launchd.plist(5),
-  pam.conf(5), a bundle's Info.plist). Undocumented stores, undocumented sysctl
-  names, registry or preference keys and reverse-engineered formats are not
-  read, however useful the value. No program starts another program: no
+  CryptoTokenKit, DiskArbitration, ServiceManagement, Virtualization, libproc,
+  CFPreferences) or from a file in a format its owner documents (git's
+  repository layout and config, OpenSSH's key format, agent protocol,
+  known_hosts (sshd(8)) and allowed signers (ssh-keygen(1)), launchd.plist(5),
+  pam.conf(5), a bundle's Info.plist, X.509 (RFC 5280) as the Security
+  framework gives it). Undocumented stores, undocumented sysctl names,
+  registry or preference keys and reverse-engineered formats are not read,
+  however useful the value. No program starts another program: no
   `Process`, `posix_spawn`, shell, `system` or `popen`, and no wrapping of a
   command-line tool, Apple's included. A value with no documented source is not
   shown, and the README says so.
@@ -39,16 +41,20 @@ is wrong, however useful it looks.
   attention". A claim
   about who signed code is a code signing requirement the Security framework
   verified (TN3127), never a certificate's name.
-- **Two layouts in `status`.** Facts about one thing: a label and a value a
-  line, every value of the report in one column, never nested. Collections of
-  similar things (repositories, applications, sockets, volumes, keys, VPN
-  services): a table with an uppercase header and one line per item that reads
-  on its own. A label is always the program's own word; anything the user or
-  the system named (a VPN service, a volume) is data and goes in a value or a
-  table cell. Nothing tacked on after a value: a state gets its own column. No
-  separators and no blank lines inside a section. A table fits the window by
-  giving characters from its last column first, then its widest; piped output
-  is never cut. Every fact the banner shows is also in `status`.
+- **Two layouts in `status`, both spanning down, never across.** Output
+  grows in rows, not columns, and shows its levels by indentation. Facts about
+  one thing: a label and a value a line, every value of the report in one
+  column. Collections of similar things (repositories, applications, sockets,
+  volumes, keys, VPN services): a list of records, one per item, each its name
+  as a title one level in, then its facts one level further, a label and a
+  value a line. Never a table of columns. A record's first field is what names
+  the item, so it is the title. A label is always the program's own word;
+  anything the user or the system named (a VPN service, a volume) is data and
+  goes in a value or a title. Nothing tacked on after a value: a state gets its
+  own fact. No separators and no blank lines inside a section. Nothing in
+  `status` is ever cut: a long value wraps under its value column (at a space,
+  else after punctuation). Only the banner, a one-screen glance, cuts its
+  lines to the window. Every fact the banner shows is also in `status`.
 - **Importance is shown by colour and weight together.** Every piece of text
   has one of four roles. The three accents are bold and climb in equal steps
   of lightness, from the darkest, the main accent, to the lightest, the
@@ -58,13 +64,14 @@ is wrong, however useful it looks.
   | Role | Where | SGR code (profile slot) | Weight |
   | --- | --- | --- | --- |
   | Main accent | the banner's `user@host`, the prompt's folder and caret | 1;94, bright blue (slot 12) | bold |
-  | Primary accent | category and section titles, the prompt's branch | 1;96, bright cyan (slot 14) | bold |
-  | Secondary accent | fact labels, table headers, the banner's labels, the prompt's upstream state | 1;35, magenta (slot 5) | bold |
-  | Text | values, every table cell, counts and times | 37, white (slot 7) | regular: the profile's Light face |
+  | Primary accent | category, section and record titles, the prompt's branch | 1;96, bright cyan (slot 14) | bold |
+  | Secondary accent | fact labels, the banner's labels, the prompt's upstream state | 1;35, magenta (slot 5) | bold |
+  | Text | values, counts and times | 37, white (slot 7) | regular: the profile's Light face |
 
   Terminal draws two weights only, the profile's font and its bold, so the
-  three accents share bold and lightness orders them. Data is never bold and
-  never an accent: no column, value or word is singled out. Bold red (1;31) is
+  three accents share bold and lightness orders them. A value is never bold and
+  never an accent: no value or word is singled out. A record's title is the
+  one piece of data in an accent, since it titles its facts. Bold red (1;31) is
   the one exception: the prompt's caret after a failed command, in place of
   the main accent. The banner's mark is a picture, not text: a gradient of the
   theme's hue in five even steps of lightness, from the main accent at the
@@ -94,9 +101,10 @@ is wrong, however useful it looks.
   errors go to stderr and exit 2. The usage fits 80 columns.
 - **Categories, not options.** `status <category>` is the whole interface: no
   flags, no sub-commands, no item arguments. The categories are hardware,
-  software, network, keys, git and virtualization; a value goes in the one a
-  reader would look in first, and each category groups its facts in sections
-  that read top to bottom.
+  software, network, keys, keychain, certificates, git and virtualization; a
+  value goes in the one a reader would look in first, and each category groups
+  its facts in sections that read top to bottom. A category that grows past
+  what a reader takes in is split into categories, never into flags.
 - `banner` and `prompt` are run by the shell, not typed: they are separate
   executables installed outside `PATH`, never `status` sub-commands.
 - **The banner is a glance.** One line per subject, only what a reader takes

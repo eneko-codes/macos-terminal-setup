@@ -120,7 +120,9 @@ Remove the profiles in Terminal › Settings › Profiles with the − button.
 status hardware        Mac, CPU, GPU, memory, storage, displays, power
 status software        macOS, updates, apps, startup items, developer tools
 status network         connection, Wi-Fi, VPN, sharing, listening sockets, interfaces
-status keys            token keys, SSH, Git identity and signing, keychain, sudo
+status keys            tokens, token and keychain keys, SSH, Git signing, sudo
+status keychain        the login keychain's lock and every password
+status certificates    trusted CAs, certificates, identities
 status git             every repository in your home folder and its branches
 status virtualization  VM support, running VMs, UTM, Apple container
 ```
@@ -129,8 +131,9 @@ Every fact the banner shows is also in one of these, with its detail.
 
 There are no flags and no sub-commands; `status` alone, `-h` or `--help` print
 the usage. The first line names the category, the Mac and when it was read.
-Each section then takes one of two layouts, the way `system_profiler`, `ps` and
-`df` do:
+Each section then takes one of two layouts, both spanning down the window,
+never across it, with indentation for each level, the way `system_profiler`
+does:
 
 ```
  Memory
@@ -138,19 +141,20 @@ Each section then takes one of two layouts, the way `system_profiler`, `ps` and
    Used           18.4 GB
 
  Storage
-   VOLUME         SIZE     USED     AVAILABLE   FORMAT   ENCRYPTED   WRITABLE   MOUNTED AT
-   Macintosh HD   1 TB     600 GB   400 GB      APFS     yes         yes        /
+   Macintosh HD
+     Size         1 TB
+     Used         600 GB
+     Mounted at   /
 ```
 
 Facts about one thing are a label and a value a line, every value of the report
 in one column. Similar things (repositories, applications, sockets, volumes)
-are a table: a header, then one line per item, which reads on its own and can be
-found with grep. A table fits the window: its last column, the free text, gives
-way first, then its widest, each cut ending in "…". Piped output is never cut.
+are records: each item's name as a title, then its facts one level in. Nothing
+is cut: a long value wraps under its value column.
 
-Colour and weight show what matters most: titles in the deepest shade of the
-theme's hue and labels in a lighter one, both bold; values near white in the
-lighter weight. Output is plain text when piped or when
+Colour and weight show what matters most: titles, of sections and of records,
+in the deepest shade of the theme's hue and labels in a lighter one, both bold;
+values near white in the lighter weight. Output is plain text when piped or when
 `TERM` is `dumb`. `NO_COLOR` set to anything but empty (no-color.org) leaves the
 colour out and keeps the bold; the prompt follows both too.
 
@@ -215,8 +219,21 @@ read from its files, like `status git`, so the prompt takes a few milliseconds.
 - **Signed by**: Apple, App Store and Developer ID are each a code signing
   requirement the signature satisfies (Apple's TN3127), checked by the Security
   framework, never the certificate's name alone.
-- **Passwords, certificates, keys**: items in the login and System keychains;
-  iCloud Keychain items are not readable.
+- **Certificate authorities**: certificates that a user or an administrator
+  set to be trusted or distrusted, on top of the roots macOS ships. A CA
+  trusted here can vouch for any website.
+- **Passwords, certificates, keys, identities**: every item in the login and
+  System keychains, by name and attributes; no password or key is read.
+  iCloud Keychain items, passwords and passkeys included, are not readable.
+- **Uses**: for a key, what its attributes allow (sign, decrypt, derive…);
+  for a certificate, its extended key usages (TLS server, code signing,
+  email…), named as RFC 5280 names them and otherwise by object identifier,
+  or "any" when it lists none.
+- **Held in**: where an identity's private key lives: "keychain", or the
+  token that holds it (`com.apple.setoken` is the Secure Enclave).
+- **SSH known hosts**: the hosts ssh has keys for, from `~/.ssh/known_hosts`
+  and `/etc/ssh/ssh_known_hosts`; "hashed" for a name ssh stored hashed.
+- **Auth in sudo_local, sudo**: the PAM modules each file asks, in order.
 
 ## Sources
 
@@ -244,9 +261,13 @@ read from its files, like `status git`, so the prompt takes a few milliseconds.
 | Startup items | launchd plists (launchd.plist(5)) |
 | Toolchains and package managers | executables found on `PATH`; none is run |
 | Software update settings | CFPreferences, with the keys Apple documents for device management |
-| Token keys, keychain contents and lock settings | Security framework, attributes only: no secret is read |
+| Token keys, keychain items and lock settings | Security framework, attributes only: no secret is read |
+| Certificates' issuer, dates, key and uses | Security framework, the X.509 fields of RFC 5280 |
+| Tokens present | CryptoTokenKit |
+| Certificate authorities | Security framework trust settings (SecTrustSettings), user and admin domains |
 | SSH key files and agent | OpenSSH's documented key format, read only up to the public key, and agent protocol |
-| sudo with Touch ID | sudo's PAM file (pam.conf(5)) |
+| SSH known hosts, Git's allowed signers | known_hosts (sshd(8)) and allowed signers (ssh-keygen(1)) files |
+| sudo with Touch ID and its other modules | sudo's PAM files (pam.conf(5)) |
 | Git repositories and settings | git's documented repository layout and config format |
 | What this Mac can virtualise | the Virtualization framework and `kern.hv_support` |
 

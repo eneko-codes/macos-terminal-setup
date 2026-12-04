@@ -1,10 +1,13 @@
 import Foundation
 import TerminalKit
 
-/// The private keys this account can use and where each is held: tokens
-/// (the Secure Enclave, smart cards), files in ~/.ssh, the SSH agent, the
-/// keychains and the key git signs with; and whether sudo takes Touch ID.
+/// The private keys this account has and how it authenticates: the tokens
+/// present and the keys they hold (the Secure Enclave, smart cards), the
+/// keychains' keys, SSH's agent, key files and known hosts, how git signs, and
+/// how sudo authenticates. No secret is read. Passwords are in KeychainArea,
+/// certificates in CertificatesArea.
 enum KeysArea {
+    @available(macOS, deprecated: 10.10)
     static func report() -> Report {
         let tokenKeys = Keychain.tokenKeys
         let keyFiles = SecureShell.privateKeyFiles
@@ -19,12 +22,14 @@ enum KeysArea {
         return Report(
             area: "keys",
             sections: [
+                Section(title: "Tokens", rows: [Row("Present", Keychain.tokens.joined(separator: ", ").nonEmpty ?? "none")]),
                 Section(title: "Token keys", table: tokenTable(tokenKeys, keyFiles: keyFiles)),
+                Section(title: "Keychain keys", table: keyTable(Keychain.keys)),
                 Section(title: "SSH", rows: secureShellRows()),
                 Section(title: "SSH key files", table: keyFileTable(keyFiles, tokenKey: tokenKey)),
-                Section(title: "Git", rows: gitRows(tokenKey: tokenKey)),
-                Section(title: "Keychain", rows: keychainRows()),
-                Section(title: "sudo", rows: [Row("Touch ID", sudoUsesTouchID().map { $0 ? "on" : "off" } ?? "not readable")]),
+                Section(title: "SSH known hosts", table: knownHostTable(SecureShell.knownHosts)),
+                Section(title: "Git signing", rows: gitRows(tokenKey: tokenKey)),
+                Section(title: "sudo", rows: sudoRows()),
             ])
     }
 
@@ -36,24 +41,27 @@ enum KeysArea {
         guard let keys else { return Table(["Label"], [], empty: "not readable") }
         let rows = keys.map { key -> [String] in
             let handle = keyFiles.first { key.publicKey != nil && $0.publicKey?.curvePoint == key.publicKey }
-            return [key.label, key.type, key.canSign ? "yes" : "no", key.token, handle.map { "~/.ssh/\($0.name)" } ?? "none"]
+            return [key.label, key.type, key.uses, key.token, handle.map { "~/.ssh/\($0.name)" } ?? "none"]
         }
-        return Table(["Label", "Type", "Signs", "Token", "SSH handle"], rows)
+        return Table(["Label", "Type", "Uses", "Token", "SSH handle"], rows)
     }
 
     // MARK: SSH
 
     private static func secureShellRows() -> [Row] {
         var rows: [Row] = []
+        // SSH_AUTH_SOCK names the agent: launchd's, or an app's own socket.
+        let socket = ProcessInfo.processInfo.environment["SSH_AUTH_SOCK"].flatMap { $0.isEmpty ? nil : shown($0) }
+        rows.append(Row("Agent socket", socket ?? "not set"))
         switch SecureShell.agentKeys {
         case nil: rows.append(Row("Agent", "not answering"))
         case let keys?:
             rows.append(Row("Agent keys", "\(keys.count)"))
-            rows += keys.map { Row("Agent key", "\($0.shortType) \($0.fingerprint)") }
+            rows += keys.map { Row("Agent key", describe($0)) }
         }
         let authorized = SecureShell.authorizedKeys
         rows.append(Row("Authorized keys", "\(authorized.count)"))
-        rows += authorized.map { Row("Authorized key", "\($0.shortType) \($0.fingerprint)") }
+        rows += authorized.map { Row("Authorized key", describe($0)) }
         return rows
     }
 
@@ -71,9 +79,30 @@ enum KeysArea {
                 case .notReadable: protection = "not readable"
                 }
             }
-            return [file.name, file.publicKey?.shortType ?? "PEM", protection, file.publicKey?.fingerprint ?? "unknown"]
+            return [
+                file.name, file.publicKey?.shortType ?? "PEM", protection, file.permissions ?? "unknown",
+                file.modified.map { Format.day($0) } ?? "unknown", file.publicKey?.fingerprint ?? "unknown", file.comment ?? "none",
+            ]
         }
-        return Table(["File", "Type", "Private key", "Fingerprint"], rows)
+        return Table(["File", "Type", "Private key", "Mode", "Modified", "Fingerprint", "Comment"], rows, empty: "none")
+    }
+
+    /// "ed25519 SHA256:… comment": a key as one value.
+    static func describe(_ key: SecureShell.PublicKey) -> String {
+        ([key.shortType, key.fingerprint] + (key.comment.isEmpty ? [] : [key.comment])).joined(separator: " ")
+    }
+
+    static func knownHostTable(_ hosts: [SecureShell.KnownHost]) -> Table {
+        let rows = hosts.map { host in
+            [host.hosts, host.file, host.marker, host.key?.shortType ?? "unreadable", host.key?.fingerprint ?? "unknown"]
+        }
+        return Table(["Hosts", "File", "Marker", "Type", "Fingerprint"], rows, empty: "none")
+    }
+
+    /// The home folder as ~.
+    static func shown(_ path: String) -> String {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        return path == home ? "~" : path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
     }
 
     // MARK: Git
@@ -94,11 +123,34 @@ enum KeysArea {
         if format == "ssh", let publicKey = publicKey(fromSetting: key) {
             rows.append(Row("Signing key", publicKey.shortType))
             rows.append(Row("Fingerprint", publicKey.fingerprint))
+            if !key.hasPrefix("key::") { rows.append(Row("Signing key file", shown((key as NSString).expandingTildeInPath))) }
             if let held = tokenKey(publicKey) { rows.append(Row("Held by", "token key \(held.label)")) }
         } else {
             rows.append(Row("Signing key", key))
         }
+        // The program git signs with, when not the default (git-config(1)).
+        let program = format == "ssh" ? config.value("gpg.ssh.program") : config.value("gpg.\(format).program") ?? config.value("gpg.program")
+        rows.append(Row("Signing program", program.map(shown) ?? "default"))
+        if format == "ssh" {
+            let file = config.value("gpg.ssh.allowedSignersFile").map { ($0 as NSString).expandingTildeInPath }
+            rows.append(Row("Allowed signers file", file.map(shown) ?? "not set"))
+            if let file {
+                let text = try? String(contentsOfFile: file, encoding: .utf8)
+                rows.append(Row("Allowed signers", text.map { "\(allowedSigners(in: $0))" } ?? "not readable"))
+            }
+        }
+        rows.append(Row("Credential helper", config.values("credential.helper").filter { !$0.isEmpty }.map(shown).joined(separator: ", ")
+            .nonEmpty ?? "none"))
         return rows
+    }
+
+    /// ssh-keygen(1)'s ALLOWED SIGNERS format: one principal and key a line,
+    /// "#" lines and empty ones skipped.
+    static func allowedSigners(in text: String) -> Int {
+        text.split(whereSeparator: \.isNewline).filter {
+            let line = $0.trimmingCharacters(in: .whitespaces)
+            return !line.isEmpty && !line.hasPrefix("#")
+        }.count
     }
 
     /// git's booleans: true, yes, on and 1, in any case.
@@ -115,6 +167,31 @@ enum KeysArea {
     }
 
     // MARK: sudo
+
+    private static func sudoRows() -> [Row] {
+        var rows = [Row("Touch ID", sudoUsesTouchID().map { $0 ? "on" : "off" } ?? "not readable")]
+        for path in ["/etc/pam.d/sudo_local", "/etc/pam.d/sudo"] {
+            let label = "Auth in \((path as NSString).lastPathComponent)"
+            guard FileManager.default.fileExists(atPath: path) else {
+                rows.append(Row(label, "no file"))
+                continue
+            }
+            let text = try? String(contentsOfFile: path, encoding: .utf8)
+            rows.append(Row(label, text.map { authModules(in: $0).joined(separator: ", ").nonEmpty ?? "none" } ?? "not readable"))
+        }
+        return rows
+    }
+
+    /// The modules of a PAM file's auth lines, in order (pam.conf(5)):
+    /// "auth <control> <module> [arguments]", "#" lines skipped. An include
+    /// line names another file, not a module.
+    static func authModules(in text: String) -> [String] {
+        text.split(whereSeparator: \.isNewline).compactMap { line in
+            let fields = line.split(whereSeparator: \.isWhitespace)
+            guard fields.count >= 3, fields[0] == "auth" else { return nil }
+            return fields[1] == "include" ? "include \(fields[2])" : String(fields[2])
+        }
+    }
 
     /// A pam_tid line in sudo's PAM file (pam.conf(5)). Since macOS 14 it
     /// belongs in sudo_local, which updates keep; /etc/pam.d/sudo is
@@ -136,28 +213,16 @@ enum KeysArea {
         return unreadable ? nil : false
     }
 
-    // MARK: Keychain
+    // MARK: Keychain keys
 
-    private static func keychainRows() -> [Row] {
-        var rows: [Row] = []
-        if let lock = Keychain.loginLock {
-            rows.append(Row("Login keychain", lock.isUnlocked ? "unlocked" : "locked"))
-            if let settings = lock.settings {
-                rows.append(Row("Locks after idle", settings.idleTimeout.map { Format.duration(TimeInterval($0)) } ?? "never"))
-                rows.append(Row("Locks on sleep", settings.locksOnSleep ? "yes" : "no"))
-            } else {
-                rows.append(Row("Lock settings", "not readable"))
-            }
-        }
-        let counts = Keychain.counts
-        rows += [Row("Passwords", "\(counts.passwords)"), Row("Certificates", "\(counts.certificates)"), Row("Keys", "\(counts.keys)")]
-        // Certificates carry people's names, so only their number and dates.
-        let identities = Keychain.identities
-        let now = Date()
-        let expiries = identities.compactMap(\.expires)
-        rows.append(Row("Identities", "\(identities.count)"))
-        rows.append(Row("Expired identities", "\(expiries.filter { $0 <= now }.count)"))
-        if let next = expiries.filter({ $0 > now }).min() { rows.append(Row("Next expiry", Format.day(next))) }
-        return rows
+    static func keyTable(_ keys: [Keychain.Key]?) -> Table {
+        guard let keys else { return Table(["Name"], [], empty: "not readable") }
+        return Table(["Name", "Class", "Type", "Uses", "Keychain"], keys.map { [$0.name, $0.keyClass, $0.type, $0.uses, $0.keychain] }, empty: "none")
     }
+
+}
+
+extension String {
+    /// Nil for an empty string, so `?? "none"` can name it.
+    var nonEmpty: String? { isEmpty ? nil : self }
 }

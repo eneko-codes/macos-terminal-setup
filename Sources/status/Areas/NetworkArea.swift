@@ -87,15 +87,16 @@ enum NetworkArea {
         }
     }
 
-    /// One line per socket: a process listening on IPv4 and IPv6 has two.
+    /// One record per socket, titled by the process that holds it: a
+    /// process listening on IPv4 and IPv6 has two.
     private static func listenerTable() -> Table {
         let rows = Processes.listeners.map { socket in
             [
-                "\(socket.port)", socket.transport.uppercased(), socket.command, "\(socket.pid)",
-                "\(socket.isIPv6 ? "IPv6" : "IPv4") \(socket.address == "*" ? "any" : socket.address)",
+                socket.command, "\(socket.port)", socket.transport.uppercased(),
+                "\(socket.isIPv6 ? "IPv6" : "IPv4") \(socket.address == "*" ? "any" : socket.address)", "\(socket.pid)",
             ]
         }
-        return Table(["Port", "Protocol", "Process", "PID", "Address"], rows)
+        return Table(["Process", "Port", "Protocol", "Address", "PID"], rows)
     }
 
     private static func interfaceTable(_ interfaces: [Network.Interface]) -> Table {

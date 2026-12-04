@@ -7,7 +7,7 @@ import Testing
 
 /// How reports and the banner lay out, in plain text and in colour.
 struct LayoutTests {
-    @Test func factsShareOneColumnAndTablesHaveAHeader() {
+    @Test func factsShareOneColumnAndCollectionsAreRecords() {
         let report = Report(
             area: "example",
             sections: [
@@ -25,9 +25,10 @@ struct LayoutTests {
             "   Short            one",
             "   A longer label   two",
             "", " Things",
-            "   NAME    SIZE",
-            "   alpha   1 GB",
-            "   b       20 GB",
+            "   alpha",
+            "     Size   1 GB",
+            "   b",
+            "     Size   20 GB",
             "", " Second",
             "   Third            three",
             "", " Nothing",
@@ -35,33 +36,48 @@ struct LayoutTests {
         ])
     }
 
-    @Test func aTableNarrowsItsLastColumnFirstThenItsWidest() {
-        // 3 columns of 10 with two gaps of 3: 36 wide.
-        #expect(Renderer.fit([10, 10, 10], into: 36) == [10, 10, 10])
-        #expect(Renderer.fit([10, 10, 10], into: 0) == [10, 10, 10])
-        #expect(Renderer.fit([10, 10, 10], into: 32) == [10, 10, 6])
-        // The last column drops to its floor of 6, then the widest give way in turn.
-        #expect(Renderer.fit([10, 12, 10], into: 30) == [9, 9, 6])
-        // Never below six characters or the header, even if it cannot fit.
-        #expect(Renderer.fit([10, 10, 10], into: 10, headers: [8, 4, 4]) == [8, 6, 6])
+    @Test(arguments: [
+        ("short", 10, ["short"]), ("anything", 0, ["anything"]),
+        ("one two three four", 9, ["one two", "three", "four"]),
+        ("exactly nine x", 7, ["exactly", "nine x"]),
+        ("/Applications/Example App.app/Contents", 15, ["/Applications/", "Example", "App.app/", "Contents"]),
+        ("TLS client, code signing, email", 14, ["TLS client,", "code signing,", "email"]),
+        ("abcdefghij", 4, ["abcd", "efgh", "ij"]),
+    ] as [(String, Int, [String])])
+    func textWrapsAtSpacesThenPunctuationThenTheWidth(text: String, width: Int, expected: [String]) {
+        #expect(Renderer.wrapped(text, to: width) == expected)
     }
 
-    @Test func aCutCellEndsInAnEllipsisAndTheLineFitsTheWindow() {
+    /// A collection spans down, not across: each item is a title with its
+    /// facts one level in, and a long value wraps under its column.
+    @Test func recordsSpanDownAndWrapTheirValues() {
+        let program = "/Applications/Example App.app/Contents/MacOS/Example App Helper"
         let report = Report(area: "example", sections: [Section(title: "S", table: Table(
-            ["Label", "Program"], [["example.agent", "/Applications/Example App.app/Contents/MacOS/Example App Helper"]]))])
-        let lines = Renderer.render(report, palette: .none, width: 50).split(separator: "\n").map(String.init)
-        #expect(lines.allSatisfy { $0.count <= 50 })
-        #expect(lines.last?.hasSuffix("…") == true)
-        #expect(lines.last?.contains("example.agent") == true)
-        // No width: not a terminal, so nothing is cut and the row can be searched.
-        #expect(Renderer.render(report, palette: .none).contains("Example App Helper"))
+            ["Label", "Program", "Folder"], [["example.agent", program, "~/Library/LaunchAgents"], ["other", "/bin/sh", "/Library/LaunchDaemons"]]))])
+        let lines = Renderer.render(report, palette: .none, width: 40).split(separator: "\n").map(String.init)
+        #expect(lines.allSatisfy { $0.count <= 40 })
+        #expect(Array(lines.suffix(8)) == [
+            "   example.agent",
+            "     Program   /Applications/Example",
+            "               App.app/Contents/MacOS/",
+            "               Example App Helper",
+            "     Folder    ~/Library/LaunchAgents",
+            "   other",
+            "     Program   /bin/sh",
+            "     Folder    /Library/LaunchDaemons",
+        ])
+        // No width: not a terminal, so every value stays on one line.
+        #expect(Renderer.render(report, palette: .none).contains("     Program   \(program)"))
     }
 
-    /// A window narrower than the labels still cuts every value to it.
-    @Test func factsAreCutEvenWhenTheLabelsFillTheWindow() {
-        let report = Report(area: "example", sections: [Section(title: "S", rows: [Row(String(repeating: "l", count: 20), "a long value")])])
-        let lines = Renderer.render(report, palette: .none, width: 20).split(separator: "\n").map(String.init)
-        #expect(lines.last?.hasSuffix("…") == true)
+    /// A long fact wraps under its value column, never cut.
+    @Test func aLongFactWrapsUnderItsValue() {
+        let report = Report(area: "example", sections: [Section(title: "S", rows: [Row("Label", "one two three four five six")])])
+        let lines = Renderer.render(report, palette: .none, width: 26).split(separator: "\n").map(String.init)
+        #expect(lines.suffix(2) == ["   Label   one two three", "           four five six"])
+        // However narrow the window, a value keeps ten characters a line.
+        let narrow = Renderer.render(report, palette: .none, width: 5).split(separator: "\n").map(String.init)
+        #expect(narrow.contains("   Label   one two"))
     }
 
     @Test func statusUsesThePrimarySecondaryAndTextRolesOnly() {
@@ -77,12 +93,14 @@ struct LayoutTests {
         #expect(escapes == ["0", Palette.Code.primary, Palette.Code.secondary, Palette.Code.value])
     }
 
-    @Test func tableCellsAreTextWithNoColumnSingledOut() {
+    /// A record's title is the primary accent, its labels the secondary,
+    /// its values text: the same steps as a section and its facts.
+    @Test func aRecordIsTitledInThePrimaryWithItsFactsBelow() {
         let report = Report(area: "example", sections: [Section(title: "Things", table: Table(["Name", "Size"], [["alpha", "1 GB"]]))])
         let text = Renderer.render(report, palette: .phosphor)
         #expect(text.contains(Palette.phosphor.primary + "Things"))
-        #expect(text.contains(Palette.phosphor.secondary + "NAME"))
-        #expect(text.contains(Palette.phosphor.value + "alpha   1 GB" + Palette.phosphor.reset))
+        #expect(text.contains("   " + Palette.phosphor.primary + "alpha" + Palette.phosphor.reset))
+        #expect(text.contains("     " + Palette.phosphor.secondary + "Size" + Palette.phosphor.reset + "   " + Palette.phosphor.value + "1 GB"))
     }
 
     /// Weight follows importance: the accents are bold, text is not, and
@@ -111,8 +129,7 @@ struct LayoutTests {
         let report = Report(area: "example", sections: [Section(title: "Things", table: Table(["Name"], [["alpha"]]))])
         let text = Renderer.render(report, palette: .weight)
         #expect(text.contains("\u{1B}[1mThings"))
-        #expect(text.contains("\u{1B}[1mNAME"))
-        #expect(text.contains("\n   alpha"))
+        #expect(text.contains("\n   \u{1B}[1malpha"))
         #expect(!text.contains("[3"))
     }
 
