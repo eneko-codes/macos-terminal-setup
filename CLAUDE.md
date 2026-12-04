@@ -44,13 +44,17 @@ is wrong, however useful it looks.
 - **Two layouts in `status`.** Facts about one thing: a label and a value a
   line, every value of the report in one column, never nested. Collections of
   similar things (repositories, applications, sockets, volumes, keys, VPN
-  services): a table with an uppercase header and one line per item that reads
+  services): a table with an uppercase header and one row per item that reads
   on its own. A label is always the program's own word; anything the user or
   the system named (a VPN service, a volume) is data and goes in a value or a
   table cell. Nothing tacked on after a value: a state gets its own column. No
-  separators and no blank lines inside a section. A table fits the window by
-  giving characters from its last column first, then its widest; piped output
-  is never cut. Every fact the banner shows is also in `status`.
+  separators and no blank lines inside a section. Nothing in `status` is ever
+  cut: a table too wide for the window narrows its widest columns and wraps
+  their text inside them (at a space, else after punctuation), leaving its
+  other cells empty below, and a long fact wraps under its value column.
+  Piped output keeps one line per row, for grep. Only the banner, a
+  one-screen glance, cuts its lines to the window. Every fact the banner shows
+  is also in `status`.
 - **Importance is shown by colour and weight together.** Every piece of text
   has one of four roles. The three accents are bold and climb in equal steps
   of lightness, from the darkest, the main accent, to the lightest, the

@@ -144,9 +144,10 @@ Each section then takes one of two layouts, the way `system_profiler`, `ps` and
 
 Facts about one thing are a label and a value a line, every value of the report
 in one column. Similar things (repositories, applications, sockets, volumes)
-are a table: a header, then one line per item, which reads on its own and can be
-found with grep. A table fits the window: its last column, the free text, gives
-way first, then its widest, each cut ending in "…". Piped output is never cut.
+are a table: a header, then one row per item, which reads on its own. Nothing
+is cut: a table too wide for the window narrows its widest columns and wraps
+their text inside them, and a long value wraps under its column. Piped output
+keeps one line per row, so grep finds every item whole.
 
 Colour and weight show what matters most: titles in the deepest shade of the
 theme's hue and labels in a lighter one, both bold; values near white in the

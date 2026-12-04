@@ -35,33 +35,72 @@ struct LayoutTests {
         ])
     }
 
-    @Test func aTableNarrowsItsLastColumnFirstThenItsWidest() {
-        // 3 columns of 10 with two gaps of 3: 36 wide.
+    @Test func aTableNarrowsItsWidestColumnsUntilItFits() {
+        // 3 columns with two gaps of 3.
         #expect(Renderer.fit([10, 10, 10], into: 36) == [10, 10, 10])
         #expect(Renderer.fit([10, 10, 10], into: 0) == [10, 10, 10])
-        #expect(Renderer.fit([10, 10, 10], into: 32) == [10, 10, 6])
-        // The last column drops to its floor of 6, then the widest give way in turn.
-        #expect(Renderer.fit([10, 12, 10], into: 30) == [9, 9, 6])
-        // Never below six characters or the header, even if it cannot fit.
-        #expect(Renderer.fit([10, 10, 10], into: 10, headers: [8, 4, 4]) == [8, 6, 6])
+        // The widest gives way first; short columns stay whole.
+        #expect(Renderer.fit([4, 40, 10], into: 36) == [4, 16, 10])
+        #expect(Renderer.fit([4, 30, 30], into: 36) == [4, 13, 13])
+        // Never below six characters or the header, even if it cannot fit;
+        // a column narrower than that keeps its own width.
+        #expect(Renderer.fit([10, 10, 3], into: 10, headers: [8, 4, 1]) == [8, 6, 3])
     }
 
-    @Test func aCutCellEndsInAnEllipsisAndTheLineFitsTheWindow() {
+    @Test(arguments: [
+        ("short", 10, ["short"]), ("anything", 0, ["anything"]),
+        ("one two three four", 9, ["one two", "three", "four"]),
+        ("exactly nine x", 7, ["exactly", "nine x"]),
+        ("/Applications/Example App.app/Contents", 15, ["/Applications/", "Example", "App.app/", "Contents"]),
+        ("TLS client, code signing, email", 14, ["TLS client,", "code signing,", "email"]),
+        ("abcdefghij", 4, ["abcd", "efgh", "ij"]),
+    ] as [(String, Int, [String])])
+    func textWrapsAtSpacesThenPunctuationThenTheWidth(text: String, width: Int, expected: [String]) {
+        #expect(Renderer.wrapped(text, to: width) == expected)
+    }
+
+    /// A row too wide for the window wraps inside its columns: every line
+    /// fits, no text is lost, and the other cells stay empty below.
+    @Test func aWideRowWrapsInsideItsColumnsAndLosesNothing() {
+        let program = "/Applications/Example App.app/Contents/MacOS/Example App Helper"
         let report = Report(area: "example", sections: [Section(title: "S", table: Table(
-            ["Label", "Program"], [["example.agent", "/Applications/Example App.app/Contents/MacOS/Example App Helper"]]))])
+            ["Label", "Program"], [["example.agent", program], ["other", "/bin/sh"]]))])
         let lines = Renderer.render(report, palette: .none, width: 50).split(separator: "\n").map(String.init)
         #expect(lines.allSatisfy { $0.count <= 50 })
-        #expect(lines.last?.hasSuffix("…") == true)
-        #expect(lines.last?.contains("example.agent") == true)
-        // No width: not a terminal, so nothing is cut and the row can be searched.
-        #expect(Renderer.render(report, palette: .none).contains("Example App Helper"))
+        #expect(!lines.contains { $0.contains("…") || $0.hasSuffix(" ") })
+        let rows = Array(lines.drop { !$0.contains("LABEL") }.dropFirst())
+        #expect(rows.first?.hasPrefix("   example.agent   /Applications/") == true)
+        // Continuation lines leave the first column empty, so a row's start shows.
+        let continued = rows.dropFirst().prefix { $0.hasPrefix("      ") }
+        #expect(!continued.isEmpty)
+        let column = rows[0].range(of: "/Applications")!.lowerBound.utf16Offset(in: rows[0])
+        let text = ([rows[0]] + continued).map { String($0.dropFirst(column)) }.joined(separator: " ")
+        #expect(text.replacingOccurrences(of: " ", with: "") == program.replacingOccurrences(of: " ", with: ""))
+        #expect(rows.last == "   other           /bin/sh")
+        // No width: not a terminal, so one line per row, which grep finds whole.
+        #expect(Renderer.render(report, palette: .none).contains("example.agent   \(program)"))
     }
 
-    /// A window narrower than the labels still cuts every value to it.
-    @Test func factsAreCutEvenWhenTheLabelsFillTheWindow() {
-        let report = Report(area: "example", sections: [Section(title: "S", rows: [Row(String(repeating: "l", count: 20), "a long value")])])
-        let lines = Renderer.render(report, palette: .none, width: 20).split(separator: "\n").map(String.init)
-        #expect(lines.last?.hasSuffix("…") == true)
+    /// When even the narrowest columns are too wide, headers wrap at their
+    /// spaces and the gaps tighten to two spaces: the table still fits.
+    @Test func aTableWithManyColumnsWrapsItsHeadersAndTightensItsGaps() {
+        let columns = ["Volume", "Size", "Used", "Available", "Format", "Encrypted", "Writable", "Mounted at"]
+        let report = Report(area: "example", sections: [Section(title: "S", table: Table(
+            columns, [["Macintosh HD", "1 TB", "600 GB", "400 GB", "APFS", "yes", "yes", "/"]]))])
+        let lines = Renderer.render(report, palette: .none, width: 72).split(separator: "\n").map(String.init)
+        #expect(lines.allSatisfy { $0.count <= 72 })
+        #expect(lines.contains { $0.hasSuffix("MOUNTED") } && lines.contains { $0.hasSuffix("AT") })
+        #expect(lines.contains { $0.contains("FORMAT  ENCRYPTED") })
+    }
+
+    /// A long fact wraps under its value column, never cut.
+    @Test func aLongFactWrapsUnderItsValue() {
+        let report = Report(area: "example", sections: [Section(title: "S", rows: [Row("Label", "one two three four five six")])])
+        let lines = Renderer.render(report, palette: .none, width: 26).split(separator: "\n").map(String.init)
+        #expect(lines.suffix(2) == ["   Label   one two three", "           four five six"])
+        // However narrow the window, a value keeps ten characters a line.
+        let narrow = Renderer.render(report, palette: .none, width: 5).split(separator: "\n").map(String.init)
+        #expect(narrow.contains("   Label   one two"))
     }
 
     @Test func statusUsesThePrimarySecondaryAndTextRolesOnly() {
