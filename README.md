@@ -221,6 +221,15 @@ read from its files, like `status git`, so the prompt takes a few milliseconds.
 - **Passwords, certificates, keys, identities**: every item in the login and
   System keychains, by name and attributes; no password or key is read.
   iCloud Keychain items, passwords and passkeys included, are not readable.
+- **Uses**: for a key, what its attributes allow (sign, decrypt, derive…);
+  for a certificate, its extended key usages (TLS server, code signing,
+  email…), named as RFC 5280 names them and otherwise by object identifier,
+  or "any" when it lists none.
+- **Held in**: where an identity's private key lives: "keychain", or the
+  token that holds it (`com.apple.setoken` is the Secure Enclave).
+- **SSH known hosts**: the hosts ssh has keys for, from `~/.ssh/known_hosts`
+  and `/etc/ssh/ssh_known_hosts`; "hashed" for a name ssh stored hashed.
+- **Auth in sudo_local, sudo**: the PAM modules each file asks, in order.
 
 ## Sources
 
@@ -249,9 +258,12 @@ read from its files, like `status git`, so the prompt takes a few milliseconds.
 | Toolchains and package managers | executables found on `PATH`; none is run |
 | Software update settings | CFPreferences, with the keys Apple documents for device management |
 | Token keys, keychain items and lock settings | Security framework, attributes only: no secret is read |
+| Certificates' issuer, dates, key and uses | Security framework, the X.509 fields of RFC 5280 |
+| Tokens present | CryptoTokenKit |
 | Certificate authorities | Security framework trust settings (SecTrustSettings), user and admin domains |
 | SSH key files and agent | OpenSSH's documented key format, read only up to the public key, and agent protocol |
-| sudo with Touch ID | sudo's PAM file (pam.conf(5)) |
+| SSH known hosts, Git's allowed signers | known_hosts (sshd(8)) and allowed signers (ssh-keygen(1)) files |
+| sudo with Touch ID and its other modules | sudo's PAM files (pam.conf(5)) |
 | Git repositories and settings | git's documented repository layout and config format |
 | What this Mac can virtualise | the Virtualization framework and `kern.hv_support` |
 

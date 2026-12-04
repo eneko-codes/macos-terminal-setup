@@ -22,12 +22,14 @@ is wrong, however useful it looks.
   `getloadavg`, `getfsstat`, `getifaddrs`, IOKit power sources and graphics,
   Core Graphics, AppKit, Metal, Foundation's `URLResourceValues` and
   `ProcessInfo`, System Configuration, CoreWLAN, Security, CryptoKit,
-  DiskArbitration, ServiceManagement, Virtualization, libproc, CFPreferences)
-  or from a file in a format its owner documents (git's repository layout and
-  config, OpenSSH's key format and agent protocol, launchd.plist(5),
-  pam.conf(5), a bundle's Info.plist). Undocumented stores, undocumented sysctl
-  names, registry or preference keys and reverse-engineered formats are not
-  read, however useful the value. No program starts another program: no
+  CryptoTokenKit, DiskArbitration, ServiceManagement, Virtualization, libproc,
+  CFPreferences) or from a file in a format its owner documents (git's
+  repository layout and config, OpenSSH's key format, agent protocol,
+  known_hosts (sshd(8)) and allowed signers (ssh-keygen(1)), launchd.plist(5),
+  pam.conf(5), a bundle's Info.plist, X.509 (RFC 5280) as the Security
+  framework gives it). Undocumented stores, undocumented sysctl names,
+  registry or preference keys and reverse-engineered formats are not read,
+  however useful the value. No program starts another program: no
   `Process`, `posix_spawn`, shell, `system` or `popen`, and no wrapping of a
   command-line tool, Apple's included. A value with no documented source is not
   shown, and the README says so.

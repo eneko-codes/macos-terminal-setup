@@ -50,8 +50,13 @@ struct SourceTests {
         #expect(Keychain.describe(trustSettings: []) == "trusted")
         #expect(Keychain.describe(trustSettings: [[:]]) == "trusted")
         #expect(Keychain.describe(trustSettings: [[result: UInt32(3)]]) == "distrusted")
-        #expect(Keychain.describe(trustSettings: [[result: UInt32(1), policy: "ssl"]]) == "trusted for some uses")
-        #expect(Keychain.describe(trustSettings: [[result: UInt32(2), policy: "ssl"], [result: UInt32(3)]]) == "trusted for some uses, distrusted")
+        // A policy names its use; a policy string limits it further.
+        let ssl = SecPolicyCreateSSL(true, nil)
+        let host = kSecTrustSettingsPolicyString as String
+        #expect(Keychain.describe(trustSettings: [[result: UInt32(1), policy: ssl, host: "example.com"]]) == "trusted for TLS example.com")
+        #expect(Keychain.describe(trustSettings: [[result: UInt32(2), policy: ssl], [result: UInt32(3)]]) == "trusted for TLS; distrusted")
+        #expect(Keychain.describe(trustSettings: [[policy: SecPolicyCreateBasicX509()], [policy: ssl]]) == "trusted for X.509, TLS")
+        #expect(Keychain.describe(trustSettings: [[kSecTrustSettingsApplication as String: "app"]]) == "trusted for one app")
         #expect(Keychain.describe(trustSettings: [[result: UInt32(4)]]) == "neither trusted nor distrusted")
     }
 
@@ -59,13 +64,22 @@ struct SourceTests {
         let modified = Date(timeIntervalSince1970: 1_800_000_000)
         let app = Keychain.password(
             from: [kSecAttrLabel as String: "Example App", kSecAttrAccount as String: "user@example.com",
-                   kSecAttrService as String: "com.example.app", kSecAttrModificationDate as String: modified],
+                   kSecAttrService as String: "com.example.app", kSecAttrModificationDate as String: modified,
+                   kSecAttrCreationDate as String: modified],
             keychain: "login", isInternet: false)
-        #expect(app == Keychain.Password(keychain: "login", kind: "app", name: "Example App", account: "user@example.com", modified: modified))
+        #expect(app == Keychain.Password(
+            keychain: "login", kind: "app", name: "Example App", account: "user@example.com", place: "com.example.app", created: modified,
+            modified: modified))
+        // An internet password is where its server, port and path say; its
+        // own description, when it has one, says what kind it is.
         let web = Keychain.password(
-            from: [kSecAttrServer as String: "example.com", kSecAttrProtocol as String: kSecAttrProtocolHTTPS, kSecAttrAccount as String: ""],
+            from: [kSecAttrServer as String: "example.com", kSecAttrProtocol as String: kSecAttrProtocolHTTPS, kSecAttrAccount as String: "",
+                   kSecAttrPort as String: 8443, kSecAttrPath as String: "/login", kSecAttrDescription as String: "Web form password"],
             keychain: "login", isInternet: true)
-        #expect(web == Keychain.Password(keychain: "login", kind: "https", name: "example.com", account: "none", modified: nil))
+        #expect(web == Keychain.Password(
+            keychain: "login", kind: "Web form password", name: "example.com:8443/login", account: "none", place: "example.com:8443/login",
+            created: nil, modified: nil))
+        #expect(Keychain.password(from: [kSecAttrServer as String: "example.com"], keychain: "login", isInternet: true).kind == "internet")
         #expect(Keychain.password(from: [:], keychain: "System", isInternet: false).name == "unnamed")
         #expect(Keychain.protocolName("nope") == "internet")
     }
@@ -76,18 +90,82 @@ struct SourceTests {
             from: [kSecAttrLabel as String: "Example", kSecAttrKeyClass as String: NSNumber(value: 1), kSecAttrKeyType as String: NSNumber(value: 73),
                    kSecAttrKeySizeInBits as String: 256],
             keychain: "login")
-        #expect(number == Keychain.Key(keychain: "login", name: "Example", keyClass: "private", type: "P-256"))
+        #expect(number == Keychain.Key(keychain: "login", name: "Example", keyClass: "private", type: "P-256", uses: "none"))
         let string = Keychain.key(
             from: [kSecAttrKeyClass as String: "0", kSecAttrKeyType as String: "42", kSecAttrKeySizeInBits as String: 2048], keychain: "System")
-        #expect(string == Keychain.Key(keychain: "System", name: "unnamed", keyClass: "public", type: "RSA 2048"))
+        #expect(string == Keychain.Key(keychain: "System", name: "unnamed", keyClass: "public", type: "RSA 2048", uses: "none"))
+        let uses = [kSecAttrCanSign as String: true, kSecAttrCanDecrypt as String: NSNumber(value: true), kSecAttrCanWrap as String: false]
+        #expect(Keychain.uses(uses) == "sign, decrypt")
     }
 
     @Test func keychainTablesSayWhatTheyCouldNotRead() {
         #expect(KeysArea.authorityTable(nil).empty == "not readable")
         #expect(KeysArea.authorityTable([]).empty == "none set")
         #expect(KeysArea.passwordTable(nil).empty == "not readable")
-        let authority = Keychain.Authority(name: "Example Root CA", setBy: "administrator", trust: "trusted", expires: nil)
-        #expect(KeysArea.authorityTable([authority]).rows == [["administrator", "trusted", "unknown", "Example Root CA"]])
+        let details = Keychain.CertificateDetails(
+            name: "Example Root CA", issuer: "Example Root CA", validFrom: nil, expires: nil, key: "RSA 4096", uses: "any", emails: [])
+        let authority = Keychain.Authority(details: details, setBy: "administrator", setOn: nil, trust: "trusted")
+        #expect(KeysArea.authorityTable([authority]).rows == [["administrator", "unknown", "trusted", "unknown", "Example Root CA", "Example Root CA"]])
+    }
+
+    /// X.690: the first byte holds two arcs, later arcs are base 128.
+    @Test func objectIdentifiersDecodeAsX690WritesThem() {
+        #expect(Keychain.objectIdentifier(Data([0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x03, 0x03])) == "1.3.6.1.5.5.7.3.3")
+        #expect(Keychain.objectIdentifier(Data([0x2A, 0x86, 0x48, 0x86, 0xF7, 0x63])) == "1.2.840.113635")
+        #expect(Keychain.objectIdentifier(Data()) == nil)
+        // A last byte with its high bit set leaves an arc unfinished.
+        #expect(Keychain.objectIdentifier(Data([0x2B, 0x86])) == nil)
+        #expect(Keychain.usageName("1.3.6.1.5.5.7.3.3") == "code signing")
+        #expect(Keychain.usageName("1.2.3.4") == "1.2.3.4")
+    }
+
+    @Test func aDistinguishedNameIsShownByItsMostSpecificPart() {
+        func part(_ oid: String, _ value: String) -> [String: Any] {
+            [kSecPropertyKeyLabel as String: oid, kSecPropertyKeyValue as String: value]
+        }
+        #expect(Keychain.name(in: [part("2.5.4.6", "US"), part("2.5.4.10", "ACME Ltd"), part("2.5.4.3", "ACME Root CA")]) == "ACME Root CA")
+        #expect(Keychain.name(in: [part("2.5.4.6", "US"), part("2.5.4.10", "ACME Ltd")]) == "ACME Ltd")
+        #expect(Keychain.name(in: [part("2.5.4.6", "US")]) == nil)
+    }
+
+    /// macOS's own certificates read through the same path as the keychain's.
+    @Test func certificateDetailsComeFromItsFields() throws {
+        var code: SecStaticCode?
+        SecStaticCodeCreateWithPath(URL(fileURLWithPath: "/bin/ls") as CFURL, [], &code)
+        var information: CFDictionary?
+        SecCodeCopySigningInformation(try #require(code), SecCSFlags(rawValue: kSecCSSigningInformation), &information)
+        let chain = try #require((information as? [String: Any])?[kSecCodeInfoCertificates as String] as? [SecCertificate])
+        let leaf = Keychain.details(of: try #require(chain.first))
+        #expect(leaf.uses == "code signing")
+        #expect(leaf.issuer == Keychain.details(of: chain[1]).name)
+        #expect(leaf.key.hasPrefix("RSA") || leaf.key.hasPrefix("P-"))
+        #expect(try #require(leaf.validFrom) < (try #require(leaf.expires)))
+    }
+
+    // MARK: SSH, Git and sudo files
+
+    /// sshd(8): an optional marker, host patterns, key type, key, comment.
+    @Test func knownHostsReadAsSshdDescribesThem() {
+        let key = "ssh-ed25519 " + Data([0, 0, 0, 11] + Array("ssh-ed25519".utf8) + [0, 0, 0, 32] + Array(repeating: UInt8(7), count: 32)).base64EncodedString()
+        let text = """
+            # a comment
+
+            example.com,192.0.2.1 \(key) a comment
+            @cert-authority *.example.com \(key)
+            |1|aGFzaA==|c2FsdA== \(key)
+            broken.example.com
+            """
+        let hosts = SecureShell.knownHosts(in: text, file: "user")
+        // A line with no key is still in the file: it shows, with no key.
+        #expect(hosts.map(\.hosts) == ["example.com,192.0.2.1", "*.example.com", "hashed", "broken.example.com"])
+        #expect(hosts.map(\.marker) == ["none", "@cert-authority", "none", "none"])
+        #expect(hosts.map { $0.key?.type } == ["ssh-ed25519", "ssh-ed25519", "ssh-ed25519", nil])
+    }
+
+    @Test func allowedSignersAndPamModulesAreCountedFromTheirFiles() {
+        #expect(KeysArea.allowedSigners(in: "# comment\n\nuser@example.com ssh-ed25519 AAAA\n  \n") == 1)
+        let pam = "# sudo: auth account password session\nauth       include        sudo_local\nauth       sufficient     pam_smartcard.so\naccount    required       pam_permit.so\n"
+        #expect(KeysArea.authModules(in: pam) == ["include sudo_local", "pam_smartcard.so"])
     }
 
     // MARK: Signatures

@@ -34,6 +34,8 @@ enum SecureShell {
         /// ssh-ed25519, sk-ecdsa-sha2-nistp256@openssh.com …
         var type: String
         var blob: Data
+        /// The free text after the key: usually who or what it is for.
+        var comment: String = ""
 
         /// The form `ssh-keygen -l` and GitHub show.
         var fingerprint: String {
@@ -65,12 +67,13 @@ enum SecureShell {
             guard parts.count >= 2, let blob = Data(base64Encoded: String(parts[1])) else { return nil }
             var reader = Reader(blob)
             guard reader.string() == String(parts[0]) else { return nil }
-            self.init(type: String(parts[0]), blob: blob)
+            self.init(type: String(parts[0]), blob: blob, comment: parts.count == 3 ? String(parts[2]) : "")
         }
 
-        init(type: String, blob: Data) {
+        init(type: String, blob: Data, comment: String = "") {
             self.type = type
             self.blob = blob
+            self.comment = comment
         }
     }
 
@@ -80,6 +83,12 @@ enum SecureShell {
         var name: String
         var publicKey: PublicKey?
         var protection: Protection
+        /// The comment of the matching .pub file: the private file keeps its
+        /// own in the private section, which is not read.
+        var comment: String?
+        var modified: Date?
+        /// Its permission bits in octal, as ssh checks them: "600".
+        var permissions: String?
     }
 
     enum Protection: Equatable {
@@ -152,9 +161,16 @@ enum SecureShell {
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isRegularFileKey])) ?? []
         return files.sorted { $0.lastPathComponent < $1.lastPathComponent }.compactMap { file in
             guard (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
-                var reader = KeyFileReader(file: file), let first = reader.line(limit: 64)
+                var reader = KeyFileReader(file: file), let first = reader.line(limit: 64),
+                var key = privateKey(named: file.lastPathComponent, header: first, reader: &reader)
             else { return nil }
-            return privateKey(named: file.lastPathComponent, header: first, reader: &reader)
+            let attributes = try? FileManager.default.attributesOfItem(atPath: file.path)
+            key.modified = attributes?[.modificationDate] as? Date
+            key.permissions = (attributes?[.posixPermissions] as? Int).map { String($0, radix: 8) }
+            let publicFile = file.appendingPathExtension("pub")
+            key.comment = (try? String(contentsOf: publicFile, encoding: .utf8)).flatMap { PublicKey(line: $0.trimmingCharacters(in: .whitespacesAndNewlines)) }?
+                .comment
+            return key
         }
     }
 
@@ -225,6 +241,38 @@ enum SecureShell {
         return PrivateKeyFile(name: name, publicKey: publicKey, protection: cipher == "none" ? .noPassphrase : .passphrase)
     }
 
+    // MARK: Known hosts
+
+    struct KnownHost: Equatable {
+        /// "user" for ~/.ssh/known_hosts, "global" for /etc/ssh/ssh_known_hosts.
+        var file: String
+        /// "@cert-authority" or "@revoked", or "none".
+        var marker: String
+        /// The host patterns as written; "hashed" for a hashed name.
+        var hosts: String
+        var key: PublicKey?
+    }
+
+    /// The hosts ssh has keys for, in sshd(8)'s known_hosts format.
+    static var knownHosts: [KnownHost] {
+        [("user", folder.appendingPathComponent("known_hosts").path), ("global", "/etc/ssh/ssh_known_hosts")].flatMap { name, path in
+            knownHosts(in: (try? String(contentsOfFile: path, encoding: .utf8)) ?? "", file: name)
+        }
+    }
+
+    /// One entry per line: an optional marker, the host patterns, the key
+    /// type, the key and a comment; "#" lines and empty ones are skipped.
+    static func knownHosts(in text: String, file: String) -> [KnownHost] {
+        text.split(whereSeparator: \.isNewline).compactMap { line in
+            var fields = line.split(whereSeparator: \.isWhitespace).map(String.init)[...]
+            guard let first = fields.first, !first.hasPrefix("#") else { return nil }
+            let marker = first.hasPrefix("@") ? fields.popFirst()! : "none"
+            guard let hosts = fields.popFirst() else { return nil }
+            let key = fields.count >= 2 ? PublicKey(line: fields.joined(separator: " ")) : nil
+            return KnownHost(file: file, marker: marker, hosts: hosts.hasPrefix("|") ? "hashed" : hosts, key: key)
+        }
+    }
+
     /// Keys that may log in to this account over SSH.
     static var authorizedKeys: [PublicKey] {
         authorizedKeys(in: (try? String(contentsOf: folder.appendingPathComponent("authorized_keys"), encoding: .utf8)) ?? "")
@@ -290,9 +338,9 @@ enum SecureShell {
         guard let count = reader.integer() else { return nil }
         var keys: [PublicKey] = []
         for _ in 0..<count {
-            guard let blob = reader.field(), reader.field() != nil else { break }
+            guard let blob = reader.field(), let comment = reader.string() else { break }
             var typeReader = Reader(blob)
-            keys.append(PublicKey(type: typeReader.string() ?? "unknown", blob: blob))
+            keys.append(PublicKey(type: typeReader.string() ?? "unknown", blob: blob, comment: comment))
         }
         return keys
     }
