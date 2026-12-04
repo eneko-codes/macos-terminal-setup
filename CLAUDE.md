@@ -41,20 +41,20 @@ is wrong, however useful it looks.
   attention". A claim
   about who signed code is a code signing requirement the Security framework
   verified (TN3127), never a certificate's name.
-- **Two layouts in `status`.** Facts about one thing: a label and a value a
-  line, every value of the report in one column, never nested. Collections of
-  similar things (repositories, applications, sockets, volumes, keys, VPN
-  services): a table with an uppercase header and one row per item that reads
-  on its own. A label is always the program's own word; anything the user or
-  the system named (a VPN service, a volume) is data and goes in a value or a
-  table cell. Nothing tacked on after a value: a state gets its own column. No
-  separators and no blank lines inside a section. Nothing in `status` is ever
-  cut: a table too wide for the window narrows its widest columns and wraps
-  their text inside them (at a space, else after punctuation), leaving its
-  other cells empty below, and a long fact wraps under its value column.
-  Piped output keeps one line per row, for grep. Only the banner, a
-  one-screen glance, cuts its lines to the window. Every fact the banner shows
-  is also in `status`.
+- **Two layouts in `status`, both spanning down, never across.** Output
+  grows in rows, not columns, and shows its levels by indentation. Facts about
+  one thing: a label and a value a line, every value of the report in one
+  column. Collections of similar things (repositories, applications, sockets,
+  volumes, keys, VPN services): a list of records, one per item, each its name
+  as a title one level in, then its facts one level further, a label and a
+  value a line. Never a table of columns. A record's first field is what names
+  the item, so it is the title. A label is always the program's own word;
+  anything the user or the system named (a VPN service, a volume) is data and
+  goes in a value or a title. Nothing tacked on after a value: a state gets its
+  own fact. No separators and no blank lines inside a section. Nothing in
+  `status` is ever cut: a long value wraps under its value column (at a space,
+  else after punctuation). Only the banner, a one-screen glance, cuts its
+  lines to the window. Every fact the banner shows is also in `status`.
 - **Importance is shown by colour and weight together.** Every piece of text
   has one of four roles. The three accents are bold and climb in equal steps
   of lightness, from the darkest, the main accent, to the lightest, the
@@ -64,13 +64,14 @@ is wrong, however useful it looks.
   | Role | Where | SGR code (profile slot) | Weight |
   | --- | --- | --- | --- |
   | Main accent | the banner's `user@host`, the prompt's folder and caret | 1;94, bright blue (slot 12) | bold |
-  | Primary accent | category and section titles, the prompt's branch | 1;96, bright cyan (slot 14) | bold |
-  | Secondary accent | fact labels, table headers, the banner's labels, the prompt's upstream state | 1;35, magenta (slot 5) | bold |
-  | Text | values, every table cell, counts and times | 37, white (slot 7) | regular: the profile's Light face |
+  | Primary accent | category, section and record titles, the prompt's branch | 1;96, bright cyan (slot 14) | bold |
+  | Secondary accent | fact labels, the banner's labels, the prompt's upstream state | 1;35, magenta (slot 5) | bold |
+  | Text | values, counts and times | 37, white (slot 7) | regular: the profile's Light face |
 
   Terminal draws two weights only, the profile's font and its bold, so the
-  three accents share bold and lightness orders them. Data is never bold and
-  never an accent: no column, value or word is singled out. Bold red (1;31) is
+  three accents share bold and lightness orders them. A value is never bold and
+  never an accent: no value or word is singled out. A record's title is the
+  one piece of data in an accent, since it titles its facts. Bold red (1;31) is
   the one exception: the prompt's caret after a failed command, in place of
   the main accent. The banner's mark is a picture, not text: a gradient of the
   theme's hue in five even steps of lightness, from the main accent at the

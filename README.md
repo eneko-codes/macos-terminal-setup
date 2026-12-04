@@ -129,8 +129,9 @@ Every fact the banner shows is also in one of these, with its detail.
 
 There are no flags and no sub-commands; `status` alone, `-h` or `--help` print
 the usage. The first line names the category, the Mac and when it was read.
-Each section then takes one of two layouts, the way `system_profiler`, `ps` and
-`df` do:
+Each section then takes one of two layouts, both spanning down the window,
+never across it, with indentation for each level, the way `system_profiler`
+does:
 
 ```
  Memory
@@ -138,20 +139,20 @@ Each section then takes one of two layouts, the way `system_profiler`, `ps` and
    Used           18.4 GB
 
  Storage
-   VOLUME         SIZE     USED     AVAILABLE   FORMAT   ENCRYPTED   WRITABLE   MOUNTED AT
-   Macintosh HD   1 TB     600 GB   400 GB      APFS     yes         yes        /
+   Macintosh HD
+     Size         1 TB
+     Used         600 GB
+     Mounted at   /
 ```
 
 Facts about one thing are a label and a value a line, every value of the report
 in one column. Similar things (repositories, applications, sockets, volumes)
-are a table: a header, then one row per item, which reads on its own. Nothing
-is cut: a table too wide for the window narrows its widest columns and wraps
-their text inside them, and a long value wraps under its column. Piped output
-keeps one line per row, so grep finds every item whole.
+are records: each item's name as a title, then its facts one level in. Nothing
+is cut: a long value wraps under its value column.
 
-Colour and weight show what matters most: titles in the deepest shade of the
-theme's hue and labels in a lighter one, both bold; values near white in the
-lighter weight. Output is plain text when piped or when
+Colour and weight show what matters most: titles, of sections and of records,
+in the deepest shade of the theme's hue and labels in a lighter one, both bold;
+values near white in the lighter weight. Output is plain text when piped or when
 `TERM` is `dumb`. `NO_COLOR` set to anything but empty (no-color.org) leaves the
 colour out and keeps the bold; the prompt follows both too.
 

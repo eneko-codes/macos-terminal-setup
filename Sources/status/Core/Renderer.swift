@@ -1,7 +1,8 @@
 import Foundation
 import TerminalKit
 
-/// The one visual language of every category, in two layouts:
+/// The one visual language of every category, in two layouts, both read
+/// top to bottom and indented by level:
 ///
 ///   hardware  Example-Mac · 2027-01-15 09:30  category: primary accent
 ///
@@ -9,27 +10,25 @@ import TerminalKit
 ///     Installed     32 GB                     fact: label in the secondary, value in text
 ///
 ///   Storage
-///     VOLUME        SIZE     USED             table: header in the secondary,
-///     Macintosh HD  1 TB     600 GB             every cell in text
+///     Macintosh HD                            record: its title in the primary,
+///       Size        1 TB                        then its facts, one level in
+///       Used        600 GB
 ///
-/// Nothing is nested deeper than that. Facts share one value column across
-/// the report. In a terminal nothing is cut: a table too wide for the window
-/// narrows its widest columns and wraps their text inside them, and a long
-/// fact wraps under its value column. Output that is not a terminal keeps
-/// one line per row, so every row can be found with grep.
+/// Nothing spans the window sideways: a collection is a list of records, one
+/// line per value, never a table of columns. Facts share one value column
+/// across the report; a record's facts, one within the record list. A long
+/// value wraps under its value column; nothing is ever cut.
 enum Renderer {
+    /// One level of indentation: a section's contents.
     private static let indent = "   "
+    /// The next level: a record's facts.
+    private static let recordIndent = "     "
     private static let gap = "   "
-    /// The gap a table falls back to when even its narrowest columns, with
-    /// full gaps, are wider than the window.
-    private static let narrowGap = "  "
-    /// The narrowest a column is wrapped to.
-    private static let narrowest = 6
-    /// The narrowest a fact's value is wrapped to, however narrow the window.
+    /// The narrowest a value is wrapped to, however narrow the window.
     private static let narrowestValue = 10
 
     /// `width` is the window's; 0 is no limit, for output that is not a
-    /// terminal, which gets one line per row so it can be searched.
+    /// terminal, which keeps every value on one line.
     static func render(_ report: Report, palette: Palette, width: Int = 0, heading: [String] = []) -> String {
         let after = heading.isEmpty ? "" : "  \(palette.value)\(heading.joined(separator: " · "))\(palette.reset)"
         var lines = ["", " \(palette.primary)\(report.area)\(palette.reset)\(after)"]
@@ -41,14 +40,14 @@ enum Renderer {
             if let table = section.table {
                 lines += render(table, width: width, palette: palette)
             } else {
-                lines += render(section.rows, labelWidth: labelWidth, width: width, palette: palette)
+                lines += render(section.rows, labelWidth: labelWidth, indent: indent, width: width, palette: palette)
             }
         }
         // No blank line at the end: the prompt that follows starts with one.
         return lines.joined(separator: "\n")
     }
 
-    private static func render(_ rows: [Row], labelWidth: Int, width: Int, palette: Palette) -> [String] {
+    private static func render(_ rows: [Row], labelWidth: Int, indent: String, width: Int, palette: Palette) -> [String] {
         let room = width > 0 ? max(narrowestValue, width - indent.count - labelWidth - gap.count) : 0
         let continuation = String(repeating: " ", count: indent.count + labelWidth + gap.count)
         return rows.flatMap { row -> [String] in
@@ -60,54 +59,18 @@ enum Renderer {
         }
     }
 
+    /// Each row a record: its first cell the title, the other cells facts
+    /// below it, labelled by their column and one level further in.
     private static func render(_ table: Table, width: Int, palette: Palette) -> [String] {
         guard !table.rows.isEmpty else { return [indent + palette.value + table.empty + palette.reset] }
-        let header = table.columns.map { $0.uppercased() }
-        // A header wraps at its spaces, so its longest word is the floor.
-        let headerFloors = header.map { $0.split(separator: " ").map(\.count).max() ?? 0 }
-        let natural = columnWidths(header: header, rows: table.rows)
-        let room = width > 0 ? width - indent.count : 0
-        let floors = natural.indices.map { min(natural[$0], max(narrowest, headerFloors[$0])) }
-        let gap = room > 0 && floors.reduce(0, +) + Self.gap.count * (floors.count - 1) > room ? narrowGap : Self.gap
-        let widths = fit(natural, into: room, headers: headerFloors, gap: gap.count)
-        /// One or more lines: each cell wrapped to its column, the row as
-        /// tall as its tallest cell, the other cells empty below their text.
-        func lines(_ values: [String]) -> [String] {
-            let cells = values.enumerated().map { index, value in width > 0 ? wrapped(value, to: widths[index]) : [value] }
-            let height = cells.map(\.count).max() ?? 1
-            return (0..<height).map { line in
-                let parts = cells.enumerated().map { index, cell -> String in
-                    let text = line < cell.count ? cell[line] : ""
-                    // The last column is not padded; trailing spaces go below.
-                    return index == cells.count - 1 ? text : text.padding(toLength: widths[index], withPad: " ", startingAt: 0)
-                }
-                // No spaces trail a line, even when its last cells are empty.
-                var text = parts.joined(separator: gap)
-                while text.last == " " { text.removeLast() }
-                return text
-            }
+        let labels = Array(table.columns.dropFirst())
+        let labelWidth = labels.map(\.count).max() ?? 0
+        let titleRoom = width > 0 ? max(narrowestValue, width - indent.count) : 0
+        return table.rows.flatMap { row -> [String] in
+            let title = wrapped(row.first ?? "", to: titleRoom).map { indent + palette.primary + $0 + palette.reset }
+            let facts = zip(labels, row.dropFirst()).map { Row($0, $1) }
+            return title + render(facts, labelWidth: labelWidth, indent: recordIndent, width: width, palette: palette)
         }
-        let head = lines(header).map { indent + palette.secondary + $0 + palette.reset }
-        return head + table.rows.flatMap { lines($0).map { indent + palette.value + $0 + palette.reset } }
-    }
-
-    static func columnWidths(header: [String], rows: [[String]]) -> [Int] {
-        header.indices.map { column in ([header[column]] + rows.map { column < $0.count ? $0[column] : "" }).map(\.count).max() ?? 0 }
-    }
-
-    /// Narrows the table until it fits `room`; 0 is no limit. The widest
-    /// column gives way, one character at a time, so long text wraps first
-    /// and short columns stay whole. No column goes below `narrowest` or its
-    /// header.
-    static func fit(_ widths: [Int], into room: Int, headers: [Int]? = nil, gap: Int = Renderer.gap.count) -> [Int] {
-        guard room > 0, !widths.isEmpty else { return widths }
-        var widths = widths
-        let floors = widths.indices.map { min(widths[$0], max(narrowest, headers?[$0] ?? 0)) }
-        let excess = { widths.reduce(0, +) + gap * (widths.count - 1) - room }
-        while excess() > 0, let widest = widths.indices.filter({ widths[$0] > floors[$0] }).max(by: { widths[$0] < widths[$1] }) {
-            widths[widest] -= 1
-        }
-        return widths
     }
 
     /// Text in lines of at most `width` characters; 0 is no limit. A line

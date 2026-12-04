@@ -97,9 +97,9 @@ enum KeysArea {
 
     static func knownHostTable(_ hosts: [SecureShell.KnownHost]) -> Table {
         let rows = hosts.map { host in
-            [host.file, host.marker, host.key?.shortType ?? "unreadable", host.key?.fingerprint ?? "unknown", host.hosts]
+            [host.hosts, host.file, host.marker, host.key?.shortType ?? "unreadable", host.key?.fingerprint ?? "unknown"]
         }
-        return Table(["File", "Marker", "Type", "Fingerprint", "Hosts"], rows, empty: "none")
+        return Table(["Hosts", "File", "Marker", "Type", "Fingerprint"], rows, empty: "none")
     }
 
     /// The home folder as ~.
@@ -241,28 +241,28 @@ enum KeysArea {
     static func authorityTable(_ authorities: [Keychain.Authority]?) -> Table {
         guard let authorities else { return Table(["Certificate"], [], empty: "not readable") }
         let rows = authorities.map {
-            [$0.setBy, day($0.setOn), $0.trust, day($0.details.expires), $0.details.issuer, $0.details.name]
+            [$0.details.name, $0.trust, $0.setBy, day($0.setOn), $0.details.issuer, day($0.details.expires)]
         }
-        return Table(["Set by", "Set on", "Trust", "Expires", "Issuer", "Certificate"], rows, empty: "none set")
+        return Table(["Certificate", "Trust", "Set by", "Set on", "Issuer", "Expires"], rows, empty: "none set")
     }
 
     static func passwordTable(_ passwords: [Keychain.Password]?) -> Table {
         guard let passwords else { return Table(["Name"], [], empty: "not readable") }
-        let rows = passwords.map { [$0.keychain, $0.kind, day($0.created), day($0.modified), $0.account, $0.place, $0.name] }
-        return Table(["Keychain", "Kind", "Created", "Modified", "Account", "Where", "Name"], rows, empty: "none")
+        let rows = passwords.map { [$0.name, $0.kind, $0.account, $0.place, $0.keychain, day($0.created), day($0.modified)] }
+        return Table(["Name", "Kind", "Account", "Where", "Keychain", "Created", "Modified"], rows, empty: "none")
     }
 
     static func certificateTable(_ certificates: [Keychain.Certificate]?) -> Table {
         guard let certificates else { return Table(["Name"], [], empty: "not readable") }
         let rows = certificates.map {
-            [$0.keychain, day($0.details.validFrom), day($0.details.expires), $0.details.key, $0.details.uses, $0.details.issuer, $0.details.name]
+            [$0.details.name, $0.details.issuer, $0.details.uses, $0.details.key, $0.keychain, day($0.details.validFrom), day($0.details.expires)]
         }
-        return Table(["Keychain", "Valid from", "Expires", "Key", "Uses", "Issuer", "Name"], rows, empty: "none")
+        return Table(["Name", "Issuer", "Uses", "Key", "Keychain", "Valid from", "Expires"], rows, empty: "none")
     }
 
     static func keyTable(_ keys: [Keychain.Key]?) -> Table {
         guard let keys else { return Table(["Name"], [], empty: "not readable") }
-        return Table(["Keychain", "Class", "Type", "Uses", "Name"], keys.map { [$0.keychain, $0.keyClass, $0.type, $0.uses, $0.name] }, empty: "none")
+        return Table(["Name", "Class", "Type", "Uses", "Keychain"], keys.map { [$0.name, $0.keyClass, $0.type, $0.uses, $0.keychain] }, empty: "none")
     }
 
     /// Certificates whose private key this account holds, in a keychain or
@@ -270,11 +270,11 @@ enum KeysArea {
     static func identityTable(_ identities: [Keychain.Identity]) -> Table {
         let rows = identities.map {
             [
-                $0.heldIn, day($0.details.expires), $0.details.key, $0.details.uses, $0.details.emails.joined(separator: ", ").nonEmpty ?? "none",
-                $0.details.issuer, $0.details.name,
+                $0.details.name, $0.details.emails.joined(separator: ", ").nonEmpty ?? "none", $0.details.issuer, $0.details.uses,
+                $0.details.key, $0.heldIn, day($0.details.expires),
             ]
         }
-        return Table(["Held in", "Expires", "Key", "Uses", "Email", "Issuer", "Name"], rows, empty: "none")
+        return Table(["Name", "Email", "Issuer", "Uses", "Key", "Held in", "Expires"], rows, empty: "none")
     }
 
     private static func day(_ date: Date?) -> String { date.map { Format.day($0) } ?? "unknown" }

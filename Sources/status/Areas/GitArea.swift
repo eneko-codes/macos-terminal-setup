@@ -30,9 +30,12 @@ enum GitArea {
                 table: Table(["Repository", "Branch", "Upstream", "Last fetch", "Stashes"], byFolder[folder]!.map { row(for: $0) }))
         }
         let others = repositories.flatMap(otherBranches)
-        if !others.isEmpty { sections.append(Section(title: "Other branches", table: Table(["Repository", "Branch", "Upstream"], others))) }
+        // Each record is titled by what it is about: a branch, a worktree's path.
+        let branchRecords = others.map { [$0[1], $0[0], $0[2]] }
+        if !others.isEmpty { sections.append(Section(title: "Other branches", table: Table(["Branch", "Repository", "Upstream"], branchRecords))) }
         let worktrees = repositories.flatMap(worktreeRows)
-        if !worktrees.isEmpty { sections.append(Section(title: "Worktrees", table: Table(["Repository", "Branch", "Folder", "Path"], worktrees))) }
+        let worktreeRecords = worktrees.map { [$0[3], $0[0], $0[1], $0[2]] }
+        if !worktrees.isEmpty { sections.append(Section(title: "Worktrees", table: Table(["Path", "Repository", "Branch", "Folder"], worktreeRecords))) }
         return Report(area: "git", sections: sections)
     }
 
