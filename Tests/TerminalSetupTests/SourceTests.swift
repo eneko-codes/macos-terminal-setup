@@ -40,6 +40,56 @@ struct SourceTests {
         #expect(Keychain.keyType(type, bits: bits) == expected)
     }
 
+    // MARK: Keychain
+
+    /// SecTrustSettings.h: an empty array trusts always; a usage constraint
+    /// without a result trusts as a root; a policy, app, policy string or key
+    /// usage limits it to some uses.
+    @Test func trustSettingsReadAsTheHeaderDefinesThem() {
+        let result = kSecTrustSettingsResult as String, policy = kSecTrustSettingsPolicy as String
+        #expect(Keychain.describe(trustSettings: []) == "trusted")
+        #expect(Keychain.describe(trustSettings: [[:]]) == "trusted")
+        #expect(Keychain.describe(trustSettings: [[result: UInt32(3)]]) == "distrusted")
+        #expect(Keychain.describe(trustSettings: [[result: UInt32(1), policy: "ssl"]]) == "trusted for some uses")
+        #expect(Keychain.describe(trustSettings: [[result: UInt32(2), policy: "ssl"], [result: UInt32(3)]]) == "trusted for some uses, distrusted")
+        #expect(Keychain.describe(trustSettings: [[result: UInt32(4)]]) == "neither trusted nor distrusted")
+    }
+
+    @Test func passwordsAreNamedByLabelThenServiceOrServer() {
+        let modified = Date(timeIntervalSince1970: 1_800_000_000)
+        let app = Keychain.password(
+            from: [kSecAttrLabel as String: "Example App", kSecAttrAccount as String: "user@example.com",
+                   kSecAttrService as String: "com.example.app", kSecAttrModificationDate as String: modified],
+            keychain: "login", isInternet: false)
+        #expect(app == Keychain.Password(keychain: "login", kind: "app", name: "Example App", account: "user@example.com", modified: modified))
+        let web = Keychain.password(
+            from: [kSecAttrServer as String: "example.com", kSecAttrProtocol as String: kSecAttrProtocolHTTPS, kSecAttrAccount as String: ""],
+            keychain: "login", isInternet: true)
+        #expect(web == Keychain.Password(keychain: "login", kind: "https", name: "example.com", account: "none", modified: nil))
+        #expect(Keychain.password(from: [:], keychain: "System", isInternet: false).name == "unnamed")
+        #expect(Keychain.protocolName("nope") == "internet")
+    }
+
+    /// The key class and type come back as numbers or as strings; both read.
+    @Test func keysReadTheirClassAndTypeInEitherForm() {
+        let number = Keychain.key(
+            from: [kSecAttrLabel as String: "Example", kSecAttrKeyClass as String: NSNumber(value: 1), kSecAttrKeyType as String: NSNumber(value: 73),
+                   kSecAttrKeySizeInBits as String: 256],
+            keychain: "login")
+        #expect(number == Keychain.Key(keychain: "login", name: "Example", keyClass: "private", type: "P-256"))
+        let string = Keychain.key(
+            from: [kSecAttrKeyClass as String: "0", kSecAttrKeyType as String: "42", kSecAttrKeySizeInBits as String: 2048], keychain: "System")
+        #expect(string == Keychain.Key(keychain: "System", name: "unnamed", keyClass: "public", type: "RSA 2048"))
+    }
+
+    @Test func keychainTablesSayWhatTheyCouldNotRead() {
+        #expect(KeysArea.authorityTable(nil).empty == "not readable")
+        #expect(KeysArea.authorityTable([]).empty == "none set")
+        #expect(KeysArea.passwordTable(nil).empty == "not readable")
+        let authority = Keychain.Authority(name: "Example Root CA", setBy: "administrator", trust: "trusted", expires: nil)
+        #expect(KeysArea.authorityTable([authority]).rows == [["administrator", "trusted", "unknown", "Example Root CA"]])
+    }
+
     // MARK: Signatures
 
     /// Each kind is a requirement the signature satisfies, so these use code

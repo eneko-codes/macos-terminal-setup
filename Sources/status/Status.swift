@@ -13,7 +13,7 @@ enum Status {
         ("hardware", "Mac, CPU, GPU, memory, storage, displays, power"),
         ("software", "macOS, updates, apps, startup items, developer tools"),
         ("network", "connection, Wi-Fi, VPN, sharing, listening sockets, interfaces"),
-        ("keys", "token keys, SSH, Git identity and signing, keychain, sudo"),
+        ("keys", "token keys, CAs, SSH, Git signing, keychain items, sudo"),
         ("git", "every repository in your home folder and its branches"),
         ("virtualization", "VM support, running VMs, UTM, Apple container"),
     ]

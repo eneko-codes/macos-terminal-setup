@@ -120,7 +120,7 @@ Remove the profiles in Terminal › Settings › Profiles with the − button.
 status hardware        Mac, CPU, GPU, memory, storage, displays, power
 status software        macOS, updates, apps, startup items, developer tools
 status network         connection, Wi-Fi, VPN, sharing, listening sockets, interfaces
-status keys            token keys, SSH, Git identity and signing, keychain, sudo
+status keys            token keys, CAs, SSH, Git signing, keychain items, sudo
 status git             every repository in your home folder and its branches
 status virtualization  VM support, running VMs, UTM, Apple container
 ```
@@ -215,8 +215,12 @@ read from its files, like `status git`, so the prompt takes a few milliseconds.
 - **Signed by**: Apple, App Store and Developer ID are each a code signing
   requirement the signature satisfies (Apple's TN3127), checked by the Security
   framework, never the certificate's name alone.
-- **Passwords, certificates, keys**: items in the login and System keychains;
-  iCloud Keychain items are not readable.
+- **Certificate authorities**: certificates that a user or an administrator
+  set to be trusted or distrusted, on top of the roots macOS ships. A CA
+  trusted here can vouch for any website.
+- **Passwords, certificates, keys, identities**: every item in the login and
+  System keychains, by name and attributes; no password or key is read.
+  iCloud Keychain items, passwords and passkeys included, are not readable.
 
 ## Sources
 
@@ -244,7 +248,8 @@ read from its files, like `status git`, so the prompt takes a few milliseconds.
 | Startup items | launchd plists (launchd.plist(5)) |
 | Toolchains and package managers | executables found on `PATH`; none is run |
 | Software update settings | CFPreferences, with the keys Apple documents for device management |
-| Token keys, keychain contents and lock settings | Security framework, attributes only: no secret is read |
+| Token keys, keychain items and lock settings | Security framework, attributes only: no secret is read |
+| Certificate authorities | Security framework trust settings (SecTrustSettings), user and admin domains |
 | SSH key files and agent | OpenSSH's documented key format, read only up to the public key, and agent protocol |
 | sudo with Touch ID | sudo's PAM file (pam.conf(5)) |
 | Git repositories and settings | git's documented repository layout and config format |

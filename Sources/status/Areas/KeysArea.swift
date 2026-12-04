@@ -1,9 +1,11 @@
 import Foundation
 import TerminalKit
 
-/// The private keys this account can use and where each is held: tokens
-/// (the Secure Enclave, smart cards), files in ~/.ssh, the SSH agent, the
-/// keychains and the key git signs with; and whether sudo takes Touch ID.
+/// The keys and credentials this account has and where each is held: tokens
+/// (the Secure Enclave, smart cards), the certificate authorities trusted on
+/// top of macOS's own, files in ~/.ssh, the SSH agent, the key git signs
+/// with, and the keychains' passwords, certificates, keys and identities, by
+/// name; and whether sudo takes Touch ID. No secret is read.
 enum KeysArea {
     static func report() -> Report {
         let tokenKeys = Keychain.tokenKeys
@@ -20,10 +22,15 @@ enum KeysArea {
             area: "keys",
             sections: [
                 Section(title: "Token keys", table: tokenTable(tokenKeys, keyFiles: keyFiles)),
+                Section(title: "Certificate authorities", table: authorityTable(Keychain.authorities)),
                 Section(title: "SSH", rows: secureShellRows()),
                 Section(title: "SSH key files", table: keyFileTable(keyFiles, tokenKey: tokenKey)),
                 Section(title: "Git", rows: gitRows(tokenKey: tokenKey)),
                 Section(title: "Keychain", rows: keychainRows()),
+                Section(title: "Passwords", table: passwordTable(Keychain.passwords)),
+                Section(title: "Certificates", table: certificateTable(Keychain.certificates)),
+                Section(title: "Keys", table: keyTable(Keychain.keys)),
+                Section(title: "Identities", table: identityTable(Keychain.identities)),
                 Section(title: "sudo", rows: [Row("Touch ID", sudoUsesTouchID().map { $0 ? "on" : "off" } ?? "not readable")]),
             ])
     }
@@ -138,6 +145,7 @@ enum KeysArea {
 
     // MARK: Keychain
 
+    @available(macOS, deprecated: 10.10)
     private static func keychainRows() -> [Row] {
         var rows: [Row] = []
         if let lock = Keychain.loginLock {
@@ -149,15 +157,39 @@ enum KeysArea {
                 rows.append(Row("Lock settings", "not readable"))
             }
         }
-        let counts = Keychain.counts
-        rows += [Row("Passwords", "\(counts.passwords)"), Row("Certificates", "\(counts.certificates)"), Row("Keys", "\(counts.keys)")]
-        // Certificates carry people's names, so only their number and dates.
-        let identities = Keychain.identities
-        let now = Date()
-        let expiries = identities.compactMap(\.expires)
-        rows.append(Row("Identities", "\(identities.count)"))
-        rows.append(Row("Expired identities", "\(expiries.filter { $0 <= now }.count)"))
-        if let next = expiries.filter({ $0 > now }).min() { rows.append(Row("Next expiry", Format.day(next))) }
+        rows.append(Row("System roots", Keychain.systemRootCount.map { "\($0) trusted by macOS" } ?? "not readable"))
         return rows
+    }
+
+    private static func expiry(_ date: Date?) -> String { date.map { Format.day($0) } ?? "unknown" }
+
+    /// Certificates trusted or distrusted by a user or an administrator, on
+    /// top of the roots macOS ships.
+    static func authorityTable(_ authorities: [Keychain.Authority]?) -> Table {
+        guard let authorities else { return Table(["Certificate"], [], empty: "not readable") }
+        let rows = authorities.map { [$0.setBy, $0.trust, expiry($0.expires), $0.name] }
+        return Table(["Set by", "Trust", "Expires", "Certificate"], rows, empty: "none set")
+    }
+
+    static func passwordTable(_ passwords: [Keychain.Password]?) -> Table {
+        guard let passwords else { return Table(["Name"], [], empty: "not readable") }
+        let rows = passwords.map { [$0.keychain, $0.kind, $0.modified.map { Format.day($0) } ?? "unknown", $0.account, $0.name] }
+        return Table(["Keychain", "Kind", "Modified", "Account", "Name"], rows, empty: "none")
+    }
+
+    static func certificateTable(_ certificates: [Keychain.Certificate]?) -> Table {
+        guard let certificates else { return Table(["Name"], [], empty: "not readable") }
+        return Table(["Keychain", "Expires", "Name"], certificates.map { [$0.keychain, expiry($0.expires), $0.name] }, empty: "none")
+    }
+
+    static func keyTable(_ keys: [Keychain.Key]?) -> Table {
+        guard let keys else { return Table(["Name"], [], empty: "not readable") }
+        return Table(["Keychain", "Class", "Type", "Name"], keys.map { [$0.keychain, $0.keyClass, $0.type, $0.name] }, empty: "none")
+    }
+
+    /// Certificates whose private key this account holds, in a keychain or
+    /// a token.
+    static func identityTable(_ identities: [Keychain.Identity]) -> Table {
+        Table(["Expires", "Name"], identities.map { [expiry($0.expires), $0.name] }, empty: "none")
     }
 }
