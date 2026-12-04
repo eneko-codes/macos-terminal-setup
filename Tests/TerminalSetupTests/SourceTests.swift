@@ -99,14 +99,14 @@ struct SourceTests {
     }
 
     @Test func keychainTablesSayWhatTheyCouldNotRead() {
-        #expect(KeysArea.authorityTable(nil).empty == "not readable")
-        #expect(KeysArea.authorityTable([]).empty == "none set")
-        #expect(KeysArea.passwordTable(nil).empty == "not readable")
+        #expect(CertificatesArea.authorityTable(nil).empty == "not readable")
+        #expect(CertificatesArea.authorityTable([]).empty == "none set")
+        #expect(KeychainArea.passwordTable(nil).empty == "not readable")
         let details = Keychain.CertificateDetails(
             name: "Example Root CA", issuer: "Example Root CA", validFrom: nil, expires: nil, key: "RSA 4096", uses: "any", emails: [])
         let authority = Keychain.Authority(details: details, setBy: "administrator", setOn: nil, trust: "trusted")
         // The certificate titles its record; the rest are its facts.
-        #expect(KeysArea.authorityTable([authority]).rows == [["Example Root CA", "trusted", "administrator", "unknown", "Example Root CA", "unknown"]])
+        #expect(CertificatesArea.authorityTable([authority]).rows == [["Example Root CA", "trusted", "administrator", "unknown", "Example Root CA", "unknown"]])
     }
 
     /// X.690: the first byte holds two arcs, later arcs are base 128.

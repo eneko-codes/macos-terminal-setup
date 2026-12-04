@@ -101,9 +101,10 @@ is wrong, however useful it looks.
   errors go to stderr and exit 2. The usage fits 80 columns.
 - **Categories, not options.** `status <category>` is the whole interface: no
   flags, no sub-commands, no item arguments. The categories are hardware,
-  software, network, keys, git and virtualization; a value goes in the one a
-  reader would look in first, and each category groups its facts in sections
-  that read top to bottom.
+  software, network, keys, keychain, certificates, git and virtualization; a
+  value goes in the one a reader would look in first, and each category groups
+  its facts in sections that read top to bottom. A category that grows past
+  what a reader takes in is split into categories, never into flags.
 - `banner` and `prompt` are run by the shell, not typed: they are separate
   executables installed outside `PATH`, never `status` sub-commands.
 - **The banner is a glance.** One line per subject, only what a reader takes

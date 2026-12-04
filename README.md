@@ -120,7 +120,9 @@ Remove the profiles in Terminal › Settings › Profiles with the − button.
 status hardware        Mac, CPU, GPU, memory, storage, displays, power
 status software        macOS, updates, apps, startup items, developer tools
 status network         connection, Wi-Fi, VPN, sharing, listening sockets, interfaces
-status keys            token keys, CAs, SSH, Git signing, keychain items, sudo
+status keys            tokens, token and keychain keys, SSH, Git signing, sudo
+status keychain        the login keychain's lock and every password
+status certificates    trusted CAs, certificates, identities
 status git             every repository in your home folder and its branches
 status virtualization  VM support, running VMs, UTM, Apple container
 ```
